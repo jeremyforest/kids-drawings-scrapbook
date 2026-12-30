@@ -1,30 +1,43 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function UploadPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
   const [scrapbookTitle, setScrapbookTitle] = useState("");
   const [scrapbookDescription, setScrapbookDescription] = useState("");
   const [createScrapbook, setCreateScrapbook] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(e.target.files || []);
+  function addFiles(selected: File[]) {
+    if (selected.length === 0) return;
+    setError("");
     setFiles(selected);
     setPreviews(selected.map((f) => URL.createObjectURL(f)));
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    addFiles(Array.from(e.target.files || []));
+    e.target.value = "";
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(false);
+    addFiles(Array.from(e.dataTransfer.files || []));
   }
 
   async function handleUpload() {
     if (files.length === 0) return;
     setUploading(true);
+    setError("");
 
     try {
-      // Upload files
       const formData = new FormData();
       files.forEach((file) => formData.append("files", file));
 
@@ -32,17 +45,18 @@ export default function UploadPage() {
         method: "POST",
         body: formData,
       });
+      const uploadData = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok) {
+        throw new Error(uploadData.error || "Upload failed");
+      }
+      const { drawings } = uploadData;
 
-      if (!uploadRes.ok) throw new Error("Upload failed");
-      const { drawings } = await uploadRes.json();
-
-      // Create scrapbook if requested
-      if (createScrapbook && scrapbookTitle) {
+      if (createScrapbook && scrapbookTitle.trim()) {
         const sbRes = await fetch("/api/scrapbooks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            title: scrapbookTitle,
+            title: scrapbookTitle.trim(),
             description: scrapbookDescription,
           }),
         });
@@ -50,7 +64,6 @@ export default function UploadPage() {
         if (sbRes.ok) {
           const { scrapbook } = await sbRes.json();
 
-          // Add drawings to scrapbook
           for (const drawing of drawings) {
             await fetch(`/api/scrapbooks/${scrapbook.id}`, {
               method: "POST",
@@ -67,7 +80,7 @@ export default function UploadPage() {
       router.push("/");
     } catch (err) {
       console.error(err);
-      alert("Upload failed. Please try again.");
+      setError(err instanceof Error ? err.message : "Upload failed. Please try again.");
     } finally {
       setUploading(false);
     }
@@ -80,18 +93,20 @@ export default function UploadPage() {
       </h1>
 
       <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6">
-        <div
-          onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-lg p-8 text-center cursor-pointer hover:border-blue-500 transition-colors"
+        <label
+          htmlFor="drawing-files"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          className={`block border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
+            isDragging
+              ? "border-blue-500 bg-blue-50 dark:bg-blue-950/20"
+              : "border-zinc-300 dark:border-zinc-700 hover:border-blue-500"
+          }`}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept="image/*"
-            onChange={handleFileChange}
-            className="hidden"
-          />
           <svg
             className="mx-auto h-12 w-12 text-zinc-400"
             fill="none"
@@ -109,9 +124,17 @@ export default function UploadPage() {
             Click to select drawings or drag and drop
           </p>
           <p className="mt-1 text-xs text-zinc-400">
-            PNG, JPG up to 50MB each
+            PNG, JPG, WebP, GIF up to 50MB each
           </p>
-        </div>
+        </label>
+        <input
+          id="drawing-files"
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={handleFileChange}
+          className="sr-only"
+        />
 
         {previews.length > 0 && (
           <div className="mt-6">
@@ -129,6 +152,10 @@ export default function UploadPage() {
               ))}
             </div>
           </div>
+        )}
+
+        {error && (
+          <p className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>
         )}
 
         <div className="mt-6 space-y-4">
@@ -169,7 +196,9 @@ export default function UploadPage() {
           disabled={files.length === 0 || uploading}
           className="mt-6 w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-zinc-300 disabled:cursor-not-allowed transition-colors"
         >
-          {uploading ? "Uploading..." : `Upload ${files.length || ""} Drawing${files.length !== 1 ? "s" : ""}`}
+          {uploading
+            ? "Uploading..."
+            : `Upload ${files.length || ""} Drawing${files.length !== 1 ? "s" : ""}`}
         </button>
       </div>
     </div>

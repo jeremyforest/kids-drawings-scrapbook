@@ -3,7 +3,7 @@ import path from "path";
 import { Drawing, Scrapbook } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
+const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const SCRAPBOOKS_FILE = path.join(DATA_DIR, "scrapbooks.json");
 const DRAWINGS_FILE = path.join(DATA_DIR, "drawings.json");
 
@@ -101,7 +101,11 @@ export async function saveUploadedFile(
   filename: string
 ): Promise<string> {
   await ensureDirs();
-  const filepath = path.join(UPLOAD_DIR, filename);
+  const filepath = path.join(UPLOAD_DIR, path.basename(filename));
   await fs.writeFile(filepath, buffer);
-  return `/uploads/${filename}`;
+  return `/api/files/${path.basename(filename)}`;
+}
+
+export function getUploadFilePath(filename: string): string {
+  return path.join(UPLOAD_DIR, path.basename(filename));
 }

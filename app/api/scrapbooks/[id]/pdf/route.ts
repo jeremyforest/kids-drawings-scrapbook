@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PDFDocument } from "pdf-lib";
-import path from "path";
 import { promises as fs } from "fs";
-import { getDrawingById, getScrapbookById } from "@/lib/storage";
+import { getDrawingById, getScrapbookById, getUploadFilePath } from "@/lib/storage";
 
 export async function GET(
   _request: NextRequest,
@@ -37,14 +36,8 @@ export async function GET(
       const drawing = await getDrawingById(drawingId);
       if (!drawing) continue;
 
-      const imagePath = path.join(
-        process.cwd(),
-        "public",
-        drawing.url.replace("/uploads/", "uploads/")
-      );
-
       try {
-        const imageBytes = await fs.readFile(imagePath);
+        const imageBytes = await fs.readFile(getUploadFilePath(drawing.filename));
         const image = await pdfDoc.embedPng(imageBytes).catch(async () => {
           return pdfDoc.embedJpg(imageBytes);
         });
