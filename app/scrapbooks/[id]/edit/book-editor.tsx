@@ -1,18 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookPage, Drawing, PageLayout, Scrapbook } from "@/lib/types";
-import { LAYOUT_SLOT_COUNT } from "@/lib/layout";
+import { BookPage, Drawing, PlacedItem, Scrapbook } from "@/lib/types";
+import { PAGE_HEIGHT, PAGE_WIDTH, getPageSlots } from "@/lib/layout";
 import { newId } from "@/lib/id";
+import { InteractivePage } from "@/components/InteractivePage";
 import { PagePreview } from "@/components/PagePreview";
 
-const LAYOUT_OPTIONS: { value: PageLayout; label: string }[] = [
-  { value: "single", label: "1" },
-  { value: "double", label: "2" },
-  { value: "quad", label: "4" },
-];
+const imageSizeCache = new Map<string, Promise<{ w: number; h: number }>>();
+
+function getImageSize(url: string): Promise<{ w: number; h: number }> {
+  if (!imageSizeCache.has(url)) {
+    imageSizeCache.set(
+      url,
+      new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () =>
+          resolve({ w: img.naturalWidth || 4, h: img.naturalHeight || 3 });
+        img.onerror = () => resolve({ w: 4, h: 3 });
+        img.src = url;
+      })
+    );
+  }
+  return imageSizeCache.get(url)!;
+}
 
 export function BookEditor({
   scrapbook,
@@ -24,66 +37,96 @@ export function BookEditor({
   const [pages, setPages] = useState<BookPage[]>(
     scrapbook.pages.length > 0
       ? scrapbook.pages
-      : [{ id: newId("page"), layout: "single", drawingIds: [] }]
+      : [{ id: newId("page"), items: [] }]
   );
   const [current, setCurrent] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const router = useRouter();
 
   const drawingById = new Map(drawings.map((d) => [d.id, d]));
-  const placedIds = new Set(pages.flatMap((p) => p.drawingIds));
+  const getDrawing = (id: string) => drawingById.get(id);
+  const placedIds = new Set(
+    pages.flatMap((p) => p.items.map((i) => i.drawingId))
+  );
   const tray = drawings.filter((d) => !placedIds.has(d.id));
 
   const page = pages[current];
-  const slotCount = LAYOUT_SLOT_COUNT[page.layout];
-  const pageDrawings = page.drawingIds.map((id) => drawingById.get(id));
 
   function updatePage(index: number, updater: (p: BookPage) => BookPage) {
     setPages((prev) => prev.map((p, i) => (i === index ? updater(p) : p)));
     setMessage("");
   }
 
-  function placeDrawing(drawingId: string) {
-    if (page.drawingIds.includes(drawingId)) return;
-    if (page.drawingIds.length >= slotCount) {
-      setMessage(
-        "This page is full — add a page or choose a layout with more slots."
-      );
-      return;
+  function updateItems(items: PlacedItem[]) {
+    updatePage(current, (p) => ({ ...p, items }));
+  }
+
+  async function placeDrawing(drawing: Drawing) {
+    const size = await getImageSize(drawing.url);
+    const content = getPageSlots("single")[0];
+    const scale = Math.min(
+      (content.w * 0.7) / size.w,
+      (content.h * 0.7) / size.h
+    );
+    const item: PlacedItem = {
+      drawingId: drawing.id,
+      x: PAGE_WIDTH / 2,
+      y: PAGE_HEIGHT / 2,
+      w: size.w * scale,
+      h: size.h * scale,
+      rotation: 0,
+    };
+    setSelected(page.items.length);
+    updatePage(current, (p) => ({ ...p, items: [...p.items, item] }));
+  }
+
+  function updateSelected(updater: (item: PlacedItem) => PlacedItem) {
+    if (selected === null) return;
+    updateItems(
+      page.items.map((item, i) => (i === selected ? updater(item) : item))
+    );
+  }
+
+  function deleteSelected() {
+    if (selected === null) return;
+    updateItems(page.items.filter((_, i) => i !== selected));
+    setSelected(null);
+  }
+
+  function bringToFront() {
+    if (selected === null) return;
+    const item = page.items[selected];
+    updateItems([...page.items.filter((_, i) => i !== selected), item]);
+    setSelected(page.items.length - 1);
+  }
+
+  function sendToBack() {
+    if (selected === null) return;
+    const item = page.items[selected];
+    updateItems([item, ...page.items.filter((_, i) => i !== selected)]);
+    setSelected(0);
+  }
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+      if ((e.key === "Delete" || e.key === "Backspace") && selected !== null) {
+        e.preventDefault();
+        deleteSelected();
+      }
+      if (e.key === "Escape") setSelected(null);
     }
-    updatePage(current, (p) => ({
-      ...p,
-      drawingIds: [...p.drawingIds, drawingId],
-    }));
-  }
-
-  function removeFromPage(drawingId: string) {
-    updatePage(current, (p) => ({
-      ...p,
-      drawingIds: p.drawingIds.filter((id) => id !== drawingId),
-    }));
-  }
-
-  function handleSlotClick(index: number) {
-    const drawingId = page.drawingIds[index];
-    if (drawingId) removeFromPage(drawingId);
-  }
-
-  function setLayout(layout: PageLayout) {
-    updatePage(current, (p) => ({
-      ...p,
-      layout,
-      drawingIds: p.drawingIds.slice(0, LAYOUT_SLOT_COUNT[layout]),
-    }));
-  }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   function addPage() {
-    setPages((prev) => [
-      ...prev,
-      { id: newId("page"), layout: "single", drawingIds: [] },
-    ]);
+    setPages((prev) => [...prev, { id: newId("page"), items: [] }]);
     setCurrent(pages.length);
+    setSelected(null);
     setMessage("");
   }
 
@@ -94,6 +137,7 @@ export function BookEditor({
     }
     setPages((prev) => prev.filter((_, i) => i !== index));
     setCurrent((c) => (index < c ? c - 1 : Math.min(c, pages.length - 2)));
+    setSelected(null);
     setMessage("");
   }
 
@@ -106,6 +150,7 @@ export function BookEditor({
       return next;
     });
     setCurrent(target);
+    setSelected(null);
     setMessage("");
   }
 
@@ -130,6 +175,9 @@ export function BookEditor({
     }
   }
 
+  const toolButton =
+    "px-2 py-1 text-sm border border-zinc-300 dark:border-zinc-700 rounded hover:border-blue-500 disabled:opacity-40";
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
       <div className="flex items-start justify-between mb-6 flex-wrap gap-4">
@@ -144,9 +192,9 @@ export function BookEditor({
             Arrange &amp; Preview: {scrapbook.title}
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-            This is exactly how your printed book will look. Click a drawing in
-            the tray to place it on the current page; click a placed drawing to
-            remove it.
+            Click a tray drawing to place it, then drag to move, use the corner
+            handle to resize and the top handle to rotate. Del removes a selected
+            drawing.
           </p>
         </div>
         <button
@@ -166,30 +214,63 @@ export function BookEditor({
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
         <div>
-          <div className="mb-3 flex items-center gap-2 flex-wrap">
+          <div className="mb-3 flex items-center gap-2 flex-wrap min-h-8">
             <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Page {current + 1} of {pages.length} — drawings per page:
+              Page {current + 1} of {pages.length}
             </span>
-            {LAYOUT_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                onClick={() => setLayout(opt.value)}
-                className={`px-3 py-1 rounded-lg text-sm border transition-colors ${
-                  page.layout === opt.value
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-blue-500"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            {selected !== null && page.items[selected] && (
+              <>
+                <span className="text-zinc-300">|</span>
+                <button
+                  onClick={() =>
+                    updateSelected((item) => ({
+                      ...item,
+                      rotation: item.rotation - 90,
+                    }))
+                  }
+                  className={toolButton}
+                >
+                  ⟲ -90°
+                </button>
+                <button
+                  onClick={() =>
+                    updateSelected((item) => ({
+                      ...item,
+                      rotation: item.rotation + 90,
+                    }))
+                  }
+                  className={toolButton}
+                >
+                  ⟳ +90°
+                </button>
+                <button onClick={bringToFront} className={toolButton}>
+                  To front
+                </button>
+                <button onClick={sendToBack} className={toolButton}>
+                  To back
+                </button>
+                <button
+                  onClick={deleteSelected}
+                  className="px-2 py-1 text-sm border border-red-300 text-red-600 rounded hover:bg-red-50 dark:hover:bg-red-950/20"
+                >
+                  Delete
+                </button>
+                <span className="text-xs text-zinc-400">
+                  {Math.round(page.items[selected].rotation)}° ·{" "}
+                  {Math.round(page.items[selected].w)}×
+                  {Math.round(page.items[selected].h)} pt
+                </span>
+              </>
+            )}
           </div>
 
           <div className="max-w-md mx-auto">
-            <PagePreview
-              layout={page.layout}
-              drawings={pageDrawings}
-              onSlotClick={handleSlotClick}
+            <InteractivePage
+              page={page}
+              getDrawing={getDrawing}
+              selected={selected}
+              onSelect={setSelected}
+              onChange={updateItems}
             />
           </div>
         </div>
@@ -206,7 +287,10 @@ export function BookEditor({
                   className="flex flex-col items-center gap-1 shrink-0"
                 >
                   <button
-                    onClick={() => setCurrent(i)}
+                    onClick={() => {
+                      setCurrent(i);
+                      setSelected(null);
+                    }}
                     className={`w-16 rounded overflow-hidden border-2 ${
                       i === current
                         ? "border-blue-500"
@@ -214,10 +298,7 @@ export function BookEditor({
                     }`}
                     title={`Page ${i + 1}`}
                   >
-                    <PagePreview
-                      layout={p.layout}
-                      drawings={p.drawingIds.map((id) => drawingById.get(id))}
-                    />
+                    <PagePreview page={p} getDrawing={getDrawing} />
                   </button>
                   <span className="text-xs text-zinc-500">{i + 1}</span>
                 </div>
@@ -227,7 +308,7 @@ export function BookEditor({
               <button
                 onClick={() => movePage(current, -1)}
                 disabled={current === 0}
-                className="px-2 py-1 text-sm border border-zinc-300 dark:border-zinc-700 rounded disabled:opacity-40"
+                className={toolButton}
                 title="Move page earlier"
               >
                 &larr; Move
@@ -235,7 +316,7 @@ export function BookEditor({
               <button
                 onClick={() => movePage(current, 1)}
                 disabled={current === pages.length - 1}
-                className="px-2 py-1 text-sm border border-zinc-300 dark:border-zinc-700 rounded disabled:opacity-40"
+                className={toolButton}
                 title="Move page later"
               >
                 Move &rarr;
@@ -266,7 +347,7 @@ export function BookEditor({
                 {tray.map((drawing) => (
                   <button
                     key={drawing.id}
-                    onClick={() => placeDrawing(drawing.id)}
+                    onClick={() => placeDrawing(drawing)}
                     className="rounded overflow-hidden border-2 border-transparent hover:border-blue-500"
                     title={`Place ${drawing.originalName} on page ${current + 1}`}
                   >

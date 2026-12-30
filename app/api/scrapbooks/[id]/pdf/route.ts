@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import { promises as fs } from "fs";
 import {
   getDrawingById,
   getScrapbookById,
   getUploadFilePath,
 } from "@/lib/storage";
-import {
-  PAGE_HEIGHT,
-  PAGE_WIDTH,
-  getPageSlots,
-} from "@/lib/layout";
+import { PAGE_HEIGHT, PAGE_WIDTH } from "@/lib/layout";
 
 export async function GET(
   _request: NextRequest,
@@ -35,16 +31,12 @@ export async function GET(
     }
 
     const pdfDoc = await PDFDocument.create();
-    const pages = scrapbook.pages.length > 0 ? scrapbook.pages : [
-      { id: "default", layout: "single" as const, drawingIds: scrapbook.drawingIds },
-    ];
 
-    for (const bookPage of pages) {
+    for (const bookPage of scrapbook.pages) {
       const pdfPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-      const slots = getPageSlots(bookPage.layout);
 
-      for (let i = 0; i < bookPage.drawingIds.length && i < slots.length; i++) {
-        const drawing = await getDrawingById(bookPage.drawingIds[i]);
+      for (const item of bookPage.items) {
+        const drawing = await getDrawingById(item.drawingId);
         if (!drawing) continue;
 
         try {
@@ -55,21 +47,29 @@ export async function GET(
             pdfDoc.embedJpg(imageBytes)
           );
 
-          const slot = slots[i];
-          const scale = Math.min(
-            slot.w / image.width,
-            slot.h / image.height
-          );
+          // Contain-fit the image inside the item box, preserving aspect ratio
+          const scale = Math.min(item.w / image.width, item.h / image.height);
           const drawW = image.width * scale;
           const drawH = image.height * scale;
-          const x = slot.x + (slot.w - drawW) / 2;
-          const yFromTop = slot.y + (slot.h - drawH) / 2;
+
+          // pdf-lib rotates around the image's lower-left corner, so compute
+          // the offset that makes it rotate around the box center instead.
+          // CSS rotation is clockwise in a y-down plane; PDF is CCW in y-up,
+          // hence the negated angle.
+          const theta = (-item.rotation * Math.PI) / 180;
+          const cos = Math.cos(theta);
+          const sin = Math.sin(theta);
+          const cx = item.x;
+          const cy = PAGE_HEIGHT - item.y;
+          const x = cx - (drawW / 2) * cos + (drawH / 2) * sin;
+          const y = cy - (drawW / 2) * sin - (drawH / 2) * cos;
 
           pdfPage.drawImage(image, {
             x,
-            y: PAGE_HEIGHT - yFromTop - drawH,
+            y,
             width: drawW,
             height: drawH,
+            rotate: degrees(-item.rotation),
           });
         } catch (err) {
           console.error(`Failed to embed image ${drawing.id}:`, err);

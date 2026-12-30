@@ -8,10 +8,18 @@ export interface Drawing {
 
 export type PageLayout = "single" | "double" | "quad";
 
+export interface PlacedItem {
+  drawingId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+}
+
 export interface BookPage {
   id: string;
-  layout: PageLayout;
-  drawingIds: string[];
+  items: PlacedItem[];
 }
 
 export interface Scrapbook {
