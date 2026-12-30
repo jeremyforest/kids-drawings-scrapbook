@@ -30,17 +30,24 @@ function getImageSize(url: string): Promise<{ w: number; h: number }> {
 export function BookEditor({
   scrapbook,
   drawings,
+  initialPage = 0,
 }: {
   scrapbook: Scrapbook;
   drawings: Drawing[];
+  initialPage?: number;
 }) {
   const [pages, setPages] = useState<BookPage[]>(
     scrapbook.pages.length > 0
       ? scrapbook.pages
       : [{ id: newId("page"), items: [] }]
   );
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState(() =>
+    Math.min(Math.max(initialPage, 0), pages.length - 1)
+  );
   const [selected, setSelected] = useState<number | null>(null);
+  const [includeCover, setIncludeCover] = useState(
+    scrapbook.includeCover !== false
+  );
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const router = useRouter();
@@ -53,6 +60,53 @@ export function BookEditor({
   const tray = drawings.filter((d) => !placedIds.has(d.id));
 
   const page = pages[current];
+  const spreadStart = current - (current % 2);
+
+  function goToSpread(offset: number) {
+    const target = spreadStart + offset;
+    if (target < 0 || target >= pages.length) return;
+    setCurrent(target);
+    setSelected(null);
+  }
+
+  function renderPageSlot(index: number) {
+    const slotPage = pages[index];
+    if (!slotPage) {
+      return (
+        <div
+          className="flex-1 max-w-sm border-2 border-dashed border-zinc-200 flex items-center justify-center text-zinc-300"
+          style={{ aspectRatio: `${PAGE_WIDTH} / ${PAGE_HEIGHT}` }}
+        >
+          &mdash;
+        </div>
+      );
+    }
+    if (index === current) {
+      return (
+        <div className="flex-1 max-w-sm">
+          <InteractivePage
+            page={slotPage}
+            getDrawing={getDrawing}
+            selected={selected}
+            onSelect={setSelected}
+            onChange={updateItems}
+          />
+        </div>
+      );
+    }
+    return (
+      <button
+        onClick={() => {
+          setCurrent(index);
+          setSelected(null);
+        }}
+        className="flex-1 max-w-sm text-left"
+        title="Click to edit this page"
+      >
+        <PagePreview page={slotPage} getDrawing={getDrawing} />
+      </button>
+    );
+  }
 
   function updatePage(index: number, updater: (p: BookPage) => BookPage) {
     setPages((prev) => prev.map((p, i) => (i === index ? updater(p) : p)));
@@ -161,7 +215,7 @@ export function BookEditor({
       const res = await fetch(`/api/scrapbooks/${scrapbook.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pages }),
+        body: JSON.stringify({ pages, includeCover }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -197,13 +251,29 @@ export function BookEditor({
             drawing.
           </p>
         </div>
-        <button
-          onClick={save}
-          disabled={saving}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-zinc-300 transition-colors"
-        >
-          {saving ? "Saving..." : "Save book"}
-        </button>
+        <div className="flex flex-col items-end gap-2">
+          <button
+            onClick={save}
+            disabled={saving}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-zinc-300 transition-colors"
+          >
+            {saving ? "Saving..." : "Save book"}
+          </button>
+          <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeCover}
+              onChange={(e) => setIncludeCover(e.target.checked)}
+            />
+            Include cover in PDF
+          </label>
+          <Link
+            href={`/scrapbooks/${scrapbook.id}/read`}
+            className="text-sm text-blue-600 hover:text-blue-700"
+          >
+            Read book &rarr;
+          </Link>
+        </div>
       </div>
 
       {message && (
@@ -264,14 +334,32 @@ export function BookEditor({
             )}
           </div>
 
-          <div className="max-w-md mx-auto">
-            <InteractivePage
-              page={page}
-              getDrawing={getDrawing}
-              selected={selected}
-              onSelect={setSelected}
-              onChange={updateItems}
+          <div className="mb-3 flex items-center gap-2">
+            <button
+              onClick={() => goToSpread(-2)}
+              disabled={spreadStart === 0}
+              className={toolButton}
+            >
+              &laquo; Prev spread
+            </button>
+            <button
+              onClick={() => goToSpread(2)}
+              disabled={spreadStart + 2 >= pages.length}
+              className={toolButton}
+            >
+              Next spread &raquo;
+            </button>
+          </div>
+          <div className="flex items-stretch justify-center">
+            {renderPageSlot(spreadStart)}
+            <div
+              className="w-5 shrink-0"
+              style={{
+                background:
+                  "linear-gradient(to right, rgba(0,0,0,0.02), rgba(0,0,0,0.18), rgba(0,0,0,0.02))",
+              }}
             />
+            {renderPageSlot(spreadStart + 1)}
           </div>
         </div>
 

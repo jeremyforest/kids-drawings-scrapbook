@@ -112,6 +112,7 @@ export async function createScrapbook(
     createdAt: new Date().toISOString(),
     drawingIds: [],
     pages: [],
+    includeCover: true,
   };
   scrapbooks.push(scrapbook);
   await writeJson(SCRAPBOOKS_FILE, scrapbooks);
@@ -120,12 +121,16 @@ export async function createScrapbook(
 
 export async function saveScrapbookPages(
   scrapbookId: string,
-  pages: BookPage[]
+  pages: BookPage[],
+  includeCover?: boolean
 ): Promise<boolean> {
   const scrapbooks = await getScrapbooks();
   const scrapbook = scrapbooks.find((s) => s.id === scrapbookId);
   if (!scrapbook) return false;
   syncDrawingIds(scrapbook, pages);
+  if (typeof includeCover === "boolean") {
+    scrapbook.includeCover = includeCover;
+  }
   await writeJson(SCRAPBOOKS_FILE, scrapbooks);
   return true;
 }

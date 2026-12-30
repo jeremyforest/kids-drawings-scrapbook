@@ -133,7 +133,10 @@ export async function PUT(
         .filter((item) => validDrawingIds.has(item.drawingId)),
     }));
 
-    await saveScrapbookPages(id, pages);
+    const includeCover =
+      typeof body.includeCover === "boolean" ? body.includeCover : undefined;
+
+    await saveScrapbookPages(id, pages, includeCover);
     return NextResponse.json({ success: true, pages });
   } catch (error) {
     console.error("Error saving pages:", error);

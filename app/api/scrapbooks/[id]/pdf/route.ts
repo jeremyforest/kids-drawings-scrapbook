@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PDFDocument, degrees } from "pdf-lib";
+import { PDFDocument, PDFFont, StandardFonts, degrees, rgb } from "pdf-lib";
 import { promises as fs } from "fs";
 import {
   getDrawingById,
@@ -7,6 +7,77 @@ import {
   getUploadFilePath,
 } from "@/lib/storage";
 import { PAGE_HEIGHT, PAGE_WIDTH } from "@/lib/layout";
+
+const COVER_RGB = rgb(30 / 255, 58 / 255, 138 / 255);
+
+function wrapText(
+  text: string,
+  font: PDFFont,
+  size: number,
+  maxWidth: number
+): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const test = line ? `${line} ${word}` : word;
+    if (line && font.widthOfTextAtSize(test, size) > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function drawCover(pdfDoc: PDFDocument, title: string) {
+  const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    color: COVER_RGB,
+  });
+  page.drawRectangle({
+    x: 36,
+    y: 36,
+    width: PAGE_WIDTH - 72,
+    height: PAGE_HEIGHT - 72,
+    borderColor: rgb(1, 1, 1),
+    borderWidth: 1,
+  });
+
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const titleSize = 28;
+  const lines = wrapText(title, bold, titleSize, PAGE_WIDTH - 120);
+  const lineHeight = titleSize * 1.3;
+  let y = PAGE_HEIGHT / 2 + ((lines.length - 1) * lineHeight) / 2;
+
+  for (const line of lines) {
+    const width = bold.widthOfTextAtSize(line, titleSize);
+    page.drawText(line, {
+      x: (PAGE_WIDTH - width) / 2,
+      y,
+      size: titleSize,
+      font: bold,
+      color: rgb(1, 1, 1),
+    });
+    y -= lineHeight;
+  }
+
+  const subtitle = "A scrapbook of drawings";
+  const subtitleWidth = regular.widthOfTextAtSize(subtitle, 14);
+  page.drawText(subtitle, {
+    x: (PAGE_WIDTH - subtitleWidth) / 2,
+    y: y - 24,
+    size: 14,
+    font: regular,
+    color: rgb(0.85, 0.9, 1),
+  });
+}
 
 export async function GET(
   _request: NextRequest,
@@ -31,6 +102,10 @@ export async function GET(
     }
 
     const pdfDoc = await PDFDocument.create();
+
+    if (scrapbook.includeCover !== false) {
+      await drawCover(pdfDoc, scrapbook.title);
+    }
 
     for (const bookPage of scrapbook.pages) {
       const pdfPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);

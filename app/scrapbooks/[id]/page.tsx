@@ -64,6 +64,12 @@ export default async function ScrapbookPage({
         </div>
         <div className="flex gap-2 flex-wrap">
           <Link
+            href={`/scrapbooks/${scrapbook.id}/read`}
+            className="px-4 py-2 border border-zinc-300 dark:border-zinc-700 rounded-lg hover:border-blue-500 transition-colors"
+          >
+            Read book
+          </Link>
+          <Link
             href={`/scrapbooks/${scrapbook.id}/edit`}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
           >

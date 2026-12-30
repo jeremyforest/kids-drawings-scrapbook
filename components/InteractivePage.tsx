@@ -115,7 +115,7 @@ export function InteractivePage({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      className="relative w-full bg-white border border-zinc-300 dark:border-zinc-700 shadow-sm touch-none select-none"
+      className="relative w-full bg-[#fffdf8] border border-zinc-200 shadow-md touch-none select-none"
       style={{ aspectRatio: `${PAGE_WIDTH} / ${PAGE_HEIGHT}` }}
     >
       {page.items.length === 0 && (
