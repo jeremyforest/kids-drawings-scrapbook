@@ -38,6 +38,26 @@ Open [http://localhost:3000](http://localhost:3000).
 - Scrapbook metadata: `data/scrapbooks.json`
 - Drawing metadata: `data/drawings.json`
 
+## Docker
+
+Run with Docker Compose (recommended) or plain Docker:
+
+```bash
+docker compose up --build -d
+```
+
+Then open http://localhost:3000. Your uploads and scrapbooks are stored in the
+`scrapbook-data` Docker volume mounted at `/data`, so they survive container
+restarts and upgrades. To back up your books, copy the `data` directory out of
+that volume.
+
+Without Compose:
+
+```bash
+docker build -t kids-scrapbook .
+docker run -d -p 3000:3000 -v scrapbook-data:/data kids-scrapbook
+```
+
 ## Deployment
 
 This app can be deployed to [Vercel](https://vercel.com) or any Node.js host. For persistent storage in production, consider replacing the file-based storage in `lib/storage.ts` with a database (e.g., SQLite, Postgres) and object storage (e.g., Vercel Blob, S3).

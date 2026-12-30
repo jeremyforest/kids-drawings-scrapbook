@@ -3,7 +3,7 @@ import path from "path";
 import { BookPage, Drawing, PageLayout, Scrapbook } from "./types";
 import { getPageSlots } from "./layout";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const SCRAPBOOKS_FILE = path.join(DATA_DIR, "scrapbooks.json");
 const DRAWINGS_FILE = path.join(DATA_DIR, "drawings.json");
