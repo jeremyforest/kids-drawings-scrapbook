@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { Drawing, Scrapbook } from "./types";
+import { BookPage, Drawing, Scrapbook } from "./types";
+import { LAYOUT_SLOT_COUNT } from "./layout";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
@@ -23,6 +24,20 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 
 async function writeJson(file: string, data: unknown) {
   await fs.writeFile(file, JSON.stringify(data, null, 2));
+}
+
+export function normalizePages(scrapbook: Scrapbook): BookPage[] {
+  if (Array.isArray(scrapbook.pages)) return scrapbook.pages;
+  return (scrapbook.drawingIds || []).map((drawingId) => ({
+    id: `page-${drawingId}`,
+    layout: "single" as const,
+    drawingIds: [drawingId],
+  }));
+}
+
+function syncDrawingIds(scrapbook: Scrapbook, pages: BookPage[]) {
+  scrapbook.pages = pages;
+  scrapbook.drawingIds = pages.flatMap((p) => p.drawingIds);
 }
 
 export async function getDrawings(): Promise<Drawing[]> {
@@ -49,7 +64,10 @@ export async function getScrapbooks(): Promise<Scrapbook[]> {
 
 export async function getScrapbookById(id: string): Promise<Scrapbook | undefined> {
   const scrapbooks = await getScrapbooks();
-  return scrapbooks.find((s) => s.id === id);
+  const scrapbook = scrapbooks.find((s) => s.id === id);
+  if (!scrapbook) return undefined;
+  scrapbook.pages = normalizePages(scrapbook);
+  return scrapbook;
 }
 
 export async function createScrapbook(
@@ -64,10 +82,23 @@ export async function createScrapbook(
     description,
     createdAt: new Date().toISOString(),
     drawingIds: [],
+    pages: [],
   };
   scrapbooks.push(scrapbook);
   await writeJson(SCRAPBOOKS_FILE, scrapbooks);
   return scrapbook;
+}
+
+export async function saveScrapbookPages(
+  scrapbookId: string,
+  pages: BookPage[]
+): Promise<boolean> {
+  const scrapbooks = await getScrapbooks();
+  const scrapbook = scrapbooks.find((s) => s.id === scrapbookId);
+  if (!scrapbook) return false;
+  syncDrawingIds(scrapbook, pages);
+  await writeJson(SCRAPBOOKS_FILE, scrapbooks);
+  return true;
 }
 
 export async function addDrawingToScrapbook(
@@ -77,8 +108,20 @@ export async function addDrawingToScrapbook(
   const scrapbooks = await getScrapbooks();
   const scrapbook = scrapbooks.find((s) => s.id === scrapbookId);
   if (!scrapbook) return false;
-  if (!scrapbook.drawingIds.includes(drawingId)) {
-    scrapbook.drawingIds.push(drawingId);
+  const pages = normalizePages(scrapbook);
+  const alreadyPlaced = pages.some((p) => p.drawingIds.includes(drawingId));
+  if (!alreadyPlaced) {
+    const last = pages[pages.length - 1];
+    if (last && last.drawingIds.length < LAYOUT_SLOT_COUNT[last.layout]) {
+      last.drawingIds.push(drawingId);
+    } else {
+      pages.push({
+        id: crypto.randomUUID(),
+        layout: "single",
+        drawingIds: [drawingId],
+      });
+    }
+    syncDrawingIds(scrapbook, pages);
     await writeJson(SCRAPBOOKS_FILE, scrapbooks);
   }
   return true;
@@ -91,7 +134,11 @@ export async function removeDrawingFromScrapbook(
   const scrapbooks = await getScrapbooks();
   const scrapbook = scrapbooks.find((s) => s.id === scrapbookId);
   if (!scrapbook) return false;
-  scrapbook.drawingIds = scrapbook.drawingIds.filter((id) => id !== drawingId);
+  const pages = normalizePages(scrapbook).map((p) => ({
+    ...p,
+    drawingIds: p.drawingIds.filter((id) => id !== drawingId),
+  }));
+  syncDrawingIds(scrapbook, pages);
   await writeJson(SCRAPBOOKS_FILE, scrapbooks);
   return true;
 }

@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PDFDocument } from "pdf-lib";
 import { promises as fs } from "fs";
-import { getDrawingById, getScrapbookById, getUploadFilePath } from "@/lib/storage";
+import {
+  getDrawingById,
+  getScrapbookById,
+  getUploadFilePath,
+} from "@/lib/storage";
+import {
+  PAGE_HEIGHT,
+  PAGE_WIDTH,
+  getPageSlots,
+} from "@/lib/layout";
 
 export async function GET(
   _request: NextRequest,
@@ -26,45 +35,45 @@ export async function GET(
     }
 
     const pdfDoc = await PDFDocument.create();
+    const pages = scrapbook.pages.length > 0 ? scrapbook.pages : [
+      { id: "default", layout: "single" as const, drawingIds: scrapbook.drawingIds },
+    ];
 
-    // Standard photo book page size: 8.5x11 inches at 72 DPI = 612x792 points
-    const pageWidth = 612;
-    const pageHeight = 792;
-    const margin = 36;
+    for (const bookPage of pages) {
+      const pdfPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      const slots = getPageSlots(bookPage.layout);
 
-    for (const drawingId of scrapbook.drawingIds) {
-      const drawing = await getDrawingById(drawingId);
-      if (!drawing) continue;
+      for (let i = 0; i < bookPage.drawingIds.length && i < slots.length; i++) {
+        const drawing = await getDrawingById(bookPage.drawingIds[i]);
+        if (!drawing) continue;
 
-      try {
-        const imageBytes = await fs.readFile(getUploadFilePath(drawing.filename));
-        const image = await pdfDoc.embedPng(imageBytes).catch(async () => {
-          return pdfDoc.embedJpg(imageBytes);
-        });
+        try {
+          const imageBytes = await fs.readFile(
+            getUploadFilePath(drawing.filename)
+          );
+          const image = await pdfDoc.embedPng(imageBytes).catch(() =>
+            pdfDoc.embedJpg(imageBytes)
+          );
 
-        const page = pdfDoc.addPage([pageWidth, pageHeight]);
+          const slot = slots[i];
+          const scale = Math.min(
+            slot.w / image.width,
+            slot.h / image.height
+          );
+          const drawW = image.width * scale;
+          const drawH = image.height * scale;
+          const x = slot.x + (slot.w - drawW) / 2;
+          const yFromTop = slot.y + (slot.h - drawH) / 2;
 
-        // Calculate image dimensions to fit within margins while preserving aspect ratio
-        const maxWidth = pageWidth - margin * 2;
-        const maxHeight = pageHeight - margin * 2;
-        const scale = Math.min(
-          maxWidth / image.width,
-          maxHeight / image.height,
-          1
-        );
-        const scaledWidth = image.width * scale;
-        const scaledHeight = image.height * scale;
-        const x = (pageWidth - scaledWidth) / 2;
-        const y = (pageHeight - scaledHeight) / 2;
-
-        page.drawImage(image, {
-          x,
-          y,
-          width: scaledWidth,
-          height: scaledHeight,
-        });
-      } catch (err) {
-        console.error(`Failed to embed image ${drawingId}:`, err);
+          pdfPage.drawImage(image, {
+            x,
+            y: PAGE_HEIGHT - yFromTop - drawH,
+            width: drawW,
+            height: drawH,
+          });
+        } catch (err) {
+          console.error(`Failed to embed image ${drawing.id}:`, err);
+        }
       }
     }
 
