@@ -7,8 +7,8 @@ import {
   removeDrawingFromScrapbook,
   saveScrapbookPages,
 } from "@/lib/storage";
-import { LAYOUT_SLOT_COUNT } from "@/lib/layout";
-import { BookPage, PageLayout } from "@/lib/types";
+import { PAGE_HEIGHT, PAGE_WIDTH } from "@/lib/layout";
+import { BookPage } from "@/lib/types";
 
 export async function GET(
   _request: NextRequest,
@@ -112,24 +112,26 @@ export async function PUT(
     }
 
     const validDrawingIds = new Set((await getDrawings()).map((d) => d.id));
-    const layouts: PageLayout[] = ["single", "double", "quad"];
 
-    const pages: BookPage[] = body.pages.map((p: Partial<BookPage>) => {
-      const layout: PageLayout = layouts.includes(p.layout as PageLayout)
-        ? (p.layout as PageLayout)
-        : "single";
-      const drawingIds = Array.isArray(p.drawingIds)
-        ? p.drawingIds
-            .filter((drawingId): drawingId is string => typeof drawingId === "string")
-            .filter((drawingId) => validDrawingIds.has(drawingId))
-            .slice(0, LAYOUT_SLOT_COUNT[layout])
-        : [];
-      return {
-        id: typeof p.id === "string" && p.id ? p.id : crypto.randomUUID(),
-        layout,
-        drawingIds,
-      };
-    });
+    const num = (v: unknown, fallback: number) =>
+      typeof v === "number" && Number.isFinite(v) ? v : fallback;
+    const clamp = (v: number, min: number, max: number) =>
+      Math.min(max, Math.max(min, v));
+
+    const pages: BookPage[] = body.pages.map((p: Partial<BookPage>) => ({
+      id: typeof p.id === "string" && p.id ? p.id : crypto.randomUUID(),
+      items: (Array.isArray(p.items) ? p.items : [])
+        .slice(0, 100)
+        .map((item) => ({
+          drawingId: String(item.drawingId),
+          x: clamp(num(item.x, PAGE_WIDTH / 2), -PAGE_WIDTH, PAGE_WIDTH * 2),
+          y: clamp(num(item.y, PAGE_HEIGHT / 2), -PAGE_HEIGHT, PAGE_HEIGHT * 2),
+          w: clamp(num(item.w, 100), 10, PAGE_WIDTH * 2),
+          h: clamp(num(item.h, 100), 10, PAGE_HEIGHT * 2),
+          rotation: clamp(num(item.rotation, 0), -3600, 3600),
+        }))
+        .filter((item) => validDrawingIds.has(item.drawingId)),
+    }));
 
     await saveScrapbookPages(id, pages);
     return NextResponse.json({ success: true, pages });

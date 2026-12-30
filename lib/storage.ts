@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { BookPage, Drawing, Scrapbook } from "./types";
-import { LAYOUT_SLOT_COUNT } from "./layout";
+import { BookPage, Drawing, PageLayout, Scrapbook } from "./types";
+import { getPageSlots } from "./layout";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
@@ -26,18 +26,47 @@ async function writeJson(file: string, data: unknown) {
   await fs.writeFile(file, JSON.stringify(data, null, 2));
 }
 
+function slotItem(drawingId: string, slotIndex = 0, layout: PageLayout = "single") {
+  const slot = getPageSlots(layout)[Math.min(slotIndex, getPageSlots(layout).length - 1)];
+  return {
+    drawingId,
+    x: slot.x + slot.w / 2,
+    y: slot.y + slot.h / 2,
+    w: slot.w,
+    h: slot.h,
+    rotation: 0,
+  };
+}
+
 export function normalizePages(scrapbook: Scrapbook): BookPage[] {
-  if (Array.isArray(scrapbook.pages)) return scrapbook.pages;
+  const rawPages = (scrapbook as unknown as { pages?: unknown }).pages;
+
+  if (Array.isArray(rawPages)) {
+    if (rawPages.every((p) => p && Array.isArray((p as BookPage).items))) {
+      return rawPages as BookPage[];
+    }
+    // Legacy v3 format: pages with layout + drawingIds
+    return rawPages.map((p, idx) => {
+      const legacy = p as { id?: string; layout?: PageLayout; drawingIds?: string[] };
+      const layout = legacy.layout || "single";
+      const drawingIds = Array.isArray(legacy.drawingIds) ? legacy.drawingIds : [];
+      return {
+        id: typeof legacy.id === "string" && legacy.id ? legacy.id : `page-${idx}`,
+        items: drawingIds.map((drawingId, i) => slotItem(drawingId, i, layout)),
+      };
+    });
+  }
+
+  // Oldest format: one drawing per page
   return (scrapbook.drawingIds || []).map((drawingId) => ({
     id: `page-${drawingId}`,
-    layout: "single" as const,
-    drawingIds: [drawingId],
+    items: [slotItem(drawingId)],
   }));
 }
 
 function syncDrawingIds(scrapbook: Scrapbook, pages: BookPage[]) {
   scrapbook.pages = pages;
-  scrapbook.drawingIds = pages.flatMap((p) => p.drawingIds);
+  scrapbook.drawingIds = pages.flatMap((p) => p.items.map((i) => i.drawingId));
 }
 
 export async function getDrawings(): Promise<Drawing[]> {
@@ -109,18 +138,11 @@ export async function addDrawingToScrapbook(
   const scrapbook = scrapbooks.find((s) => s.id === scrapbookId);
   if (!scrapbook) return false;
   const pages = normalizePages(scrapbook);
-  const alreadyPlaced = pages.some((p) => p.drawingIds.includes(drawingId));
+  const alreadyPlaced = pages.some((p) =>
+    p.items.some((i) => i.drawingId === drawingId)
+  );
   if (!alreadyPlaced) {
-    const last = pages[pages.length - 1];
-    if (last && last.drawingIds.length < LAYOUT_SLOT_COUNT[last.layout]) {
-      last.drawingIds.push(drawingId);
-    } else {
-      pages.push({
-        id: crypto.randomUUID(),
-        layout: "single",
-        drawingIds: [drawingId],
-      });
-    }
+    pages.push({ id: crypto.randomUUID(), items: [slotItem(drawingId)] });
     syncDrawingIds(scrapbook, pages);
     await writeJson(SCRAPBOOKS_FILE, scrapbooks);
   }
@@ -136,7 +158,7 @@ export async function removeDrawingFromScrapbook(
   if (!scrapbook) return false;
   const pages = normalizePages(scrapbook).map((p) => ({
     ...p,
-    drawingIds: p.drawingIds.filter((id) => id !== drawingId),
+    items: p.items.filter((i) => i.drawingId !== drawingId),
   }));
   syncDrawingIds(scrapbook, pages);
   await writeJson(SCRAPBOOKS_FILE, scrapbooks);
