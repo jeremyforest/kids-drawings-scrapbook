@@ -29,6 +29,7 @@ export interface Scrapbook {
   createdAt: string;
   drawingIds: string[];
   pages: BookPage[];
+  includeCover?: boolean;
 }
 
 export interface ScrapbookWithDrawings extends Scrapbook {

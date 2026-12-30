@@ -10,7 +10,7 @@ export function PagePreview({
 }) {
   return (
     <div
-      className="relative w-full bg-white border border-zinc-300 dark:border-zinc-700"
+      className="relative w-full bg-[#fffdf8] border border-zinc-200 shadow-sm"
       style={{ aspectRatio: `${PAGE_WIDTH} / ${PAGE_HEIGHT}` }}
     >
       {page.items.length === 0 && (
