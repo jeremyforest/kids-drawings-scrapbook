@@ -6,7 +6,8 @@ A web app for uploading high-resolution photos of your kids' drawings, organizin
 
 - **Upload drawings**: Drag and drop or click to upload multiple high-res images
 - **Scrapbooks**: Organize drawings into themed scrapbooks
-- **PDF export**: Generate print-ready PDFs (8.5x11 pages) from any scrapbook
+- **Arrange & Preview**: Design each book page visually — choose 1, 2, or 4 drawings per page, reorder pages, and preview exactly how the printed book will look
+- **PDF export**: Generate print-ready PDFs (8.5x11 pages) matching your arranged pages
 - **Online gallery**: Browse all your scrapbooks online
 
 ## Tech Stack
