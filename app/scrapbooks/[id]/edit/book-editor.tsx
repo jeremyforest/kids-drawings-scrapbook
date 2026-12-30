@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookPage, Drawing, PageLayout, Scrapbook } from "@/lib/types";
 import { LAYOUT_SLOT_COUNT } from "@/lib/layout";
+import { newId } from "@/lib/id";
 import { PagePreview } from "@/components/PagePreview";
 
 const LAYOUT_OPTIONS: { value: PageLayout; label: string }[] = [
@@ -23,7 +24,7 @@ export function BookEditor({
   const [pages, setPages] = useState<BookPage[]>(
     scrapbook.pages.length > 0
       ? scrapbook.pages
-      : [{ id: crypto.randomUUID(), layout: "single", drawingIds: [] }]
+      : [{ id: newId("page"), layout: "single", drawingIds: [] }]
   );
   const [current, setCurrent] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -80,7 +81,7 @@ export function BookEditor({
   function addPage() {
     setPages((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), layout: "single", drawingIds: [] },
+      { id: newId("page"), layout: "single", drawingIds: [] },
     ]);
     setCurrent(pages.length);
     setMessage("");
